@@ -9,26 +9,64 @@ const capturedPhoto = document.getElementById("capturedPhoto");
 const photoCanvas = document.getElementById("photoCanvas");
 
 const FRAME_WIDTH = 400;
-const FRAME_HEIGHT = 300;
-const HEAD = { x: 200, y: 50, radius: 26 };
-const PERSON_BODY_PATH = "M176 92 C159 92 149 103 144 120 L122 183 C119 193 124 202 134 205 C143 208 149 202 152 193 L168 151 L168 209 L145 278 C142 288 148 295 158 296 C166 297 171 292 174 284 L200 228 L226 284 C229 292 234 297 242 296 C252 295 258 288 255 278 L232 209 L232 151 L248 193 C251 202 257 208 266 205 C276 202 281 193 278 183 L256 120 C251 103 241 92 224 92 Z";
-const CUTOUT_BOUNDS = { left: 119, top: 24, right: 281, bottom: 297 };
+const HEAD_DIAMETER = 220;
+const HEAD_RADIUS = HEAD_DIAMETER / 2;
+const BODY_WIDTH = HEAD_DIAMETER / 2;
+const SHAPE_GAP = 28;
+const FRAME_MARGIN = 16;
 const maskCanvas = document.createElement("canvas");
 let cameraStream = null;
 
+function getCutoutGeometry(frameHeight) {
+  const bodyHeight = Math.max(
+    0,
+    Math.min(HEAD_DIAMETER * 2, frameHeight - HEAD_DIAMETER - SHAPE_GAP - FRAME_MARGIN * 2)
+  );
+  const totalHeight = HEAD_DIAMETER + SHAPE_GAP + bodyHeight;
+  const top = (frameHeight - totalHeight) / 2;
+  const headY = top + HEAD_RADIUS;
+  const bodyLeft = (FRAME_WIDTH - BODY_WIDTH) / 2;
+  const bodyTop = headY + HEAD_RADIUS + SHAPE_GAP;
+
+  return {
+    frameHeight: frameHeight,
+    headX: FRAME_WIDTH / 2,
+    headY: headY,
+    headRadius: HEAD_RADIUS,
+    bodyLeft: bodyLeft,
+    bodyTop: bodyTop,
+    bodyWidth: BODY_WIDTH,
+    bodyHeight: bodyHeight,
+    cropLeft: FRAME_WIDTH / 2 - HEAD_RADIUS,
+    cropTop: top,
+    cropRight: FRAME_WIDTH / 2 + HEAD_RADIUS,
+    cropBottom: bodyTop + bodyHeight
+  };
+}
+
 function buildCameraOverlay() {
+  const frame = previewFrame.getBoundingClientRect();
+  const frameHeight = frame.width ? FRAME_WIDTH * frame.height / frame.width : 600;
+  const shape = getCutoutGeometry(frameHeight);
+  const viewBox = "0 0 " + FRAME_WIDTH + " " + frameHeight;
+  cameraOverlay.setAttribute("viewBox", viewBox);
   cameraOverlay.innerHTML =
     '<defs>' +
-      '<mask id="cameraOverlayMask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="400" height="300">' +
-        '<rect width="400" height="300" fill="white"></rect>' +
-        '<circle cx="' + HEAD.x + '" cy="' + HEAD.y + '" r="' + HEAD.radius + '" fill="black"></circle>' +
-        '<path d="' + PERSON_BODY_PATH + '" fill="black"></path>' +
+      '<mask id="cameraOverlayMask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="' + FRAME_WIDTH + '" height="' + frameHeight + '">' +
+        '<rect width="' + FRAME_WIDTH + '" height="' + frameHeight + '" fill="white"></rect>' +
+        '<circle cx="' + shape.headX + '" cy="' + shape.headY + '" r="' + shape.headRadius + '" fill="black"></circle>' +
+        '<rect x="' + shape.bodyLeft + '" y="' + shape.bodyTop + '" width="' + shape.bodyWidth + '" height="' + shape.bodyHeight + '" rx="' + (shape.bodyWidth / 2) + '" fill="black"></rect>' +
       '</mask>' +
     '</defs>' +
-    '<rect width="400" height="300" fill="#d4dbe6" fill-opacity="0.76" mask="url(#cameraOverlayMask)"></rect>';
+    '<rect width="' + FRAME_WIDTH + '" height="' + frameHeight + '" fill="#d4dbe6" fill-opacity="0.76" mask="url(#cameraOverlayMask)"></rect>';
 }
 
 buildCameraOverlay();
+if ("ResizeObserver" in window) {
+  new ResizeObserver(buildCameraOverlay).observe(previewFrame);
+} else {
+  window.addEventListener("resize", buildCameraOverlay);
+}
 
 function showStatus(message, state) {
   statusMessage.textContent = message;
@@ -67,22 +105,40 @@ function explainCameraError(error) {
   return "The camera could not be started. Check your browser permissions and try again.";
 }
 
-function drawPersonCutout(context, width, height) {
+function drawExclamationCutout(context, width, height, shape) {
   const scaleX = width / FRAME_WIDTH;
-  const scaleY = height / FRAME_HEIGHT;
+  const scaleY = height / shape.frameHeight;
 
   context.save();
   context.scale(scaleX, scaleY);
   context.fillStyle = "#fff";
   context.beginPath();
-  context.arc(HEAD.x, HEAD.y, HEAD.radius, 0, Math.PI * 2);
+  context.arc(shape.headX, shape.headY, shape.headRadius, 0, Math.PI * 2);
   context.fill();
-  context.fill(new Path2D(PERSON_BODY_PATH));
+  const left = shape.bodyLeft;
+  const top = shape.bodyTop;
+  const right = left + shape.bodyWidth;
+  const bottom = top + shape.bodyHeight;
+  const radius = shape.bodyWidth / 2;
+  context.beginPath();
+  context.moveTo(left + radius, top);
+  context.arcTo(right, top, right, top + radius, radius);
+  context.lineTo(right, bottom - radius);
+  context.arcTo(right, bottom, right - radius, bottom, radius);
+  context.lineTo(left + radius, bottom);
+  context.arcTo(left, bottom, left, bottom - radius, radius);
+  context.lineTo(left, top + radius);
+  context.arcTo(left, top, left + radius, top, radius);
+  context.closePath();
+  context.fill();
   context.restore();
 }
 
 function captureCutoutPhoto() {
-  const frameAspect = FRAME_WIDTH / FRAME_HEIGHT;
+  const frame = previewFrame.getBoundingClientRect();
+  const frameAspect = frame.width / frame.height;
+  const frameHeight = FRAME_WIDTH / frameAspect;
+  const shape = getCutoutGeometry(frameHeight);
   let sourceX = 0;
   let sourceY = 0;
   let sourceWidth = video.videoWidth;
@@ -96,9 +152,9 @@ function captureCutoutPhoto() {
     sourceY = (video.videoHeight - sourceHeight) / 2;
   }
 
-  const pixelScale = Math.min(sourceWidth / FRAME_WIDTH, sourceHeight / FRAME_HEIGHT);
+  const pixelScale = Math.min(sourceWidth / FRAME_WIDTH, sourceHeight / frameHeight);
   const fullWidth = Math.round(FRAME_WIDTH * pixelScale);
-  const fullHeight = Math.round(FRAME_HEIGHT * pixelScale);
+  const fullHeight = Math.round(frameHeight * pixelScale);
   photoCanvas.width = fullWidth;
   photoCanvas.height = fullHeight;
 
@@ -107,18 +163,18 @@ function captureCutoutPhoto() {
 
   maskCanvas.width = fullWidth;
   maskCanvas.height = fullHeight;
-  drawPersonCutout(maskCanvas.getContext("2d"), fullWidth, fullHeight);
+  drawExclamationCutout(maskCanvas.getContext("2d"), fullWidth, fullHeight, shape);
 
   context.globalCompositeOperation = "destination-in";
   context.drawImage(maskCanvas, 0, 0);
   context.globalCompositeOperation = "source-over";
 
   const scaleX = fullWidth / FRAME_WIDTH;
-  const scaleY = fullHeight / FRAME_HEIGHT;
-  const cropX = Math.floor(CUTOUT_BOUNDS.left * scaleX);
-  const cropY = Math.floor(CUTOUT_BOUNDS.top * scaleY);
-  const cropWidth = Math.ceil((CUTOUT_BOUNDS.right - CUTOUT_BOUNDS.left) * scaleX);
-  const cropHeight = Math.ceil((CUTOUT_BOUNDS.bottom - CUTOUT_BOUNDS.top) * scaleY);
+  const scaleY = fullHeight / frameHeight;
+  const cropX = Math.floor(shape.cropLeft * scaleX);
+  const cropY = Math.floor(shape.cropTop * scaleY);
+  const cropWidth = Math.ceil((shape.cropRight - shape.cropLeft) * scaleX);
+  const cropHeight = Math.ceil((shape.cropBottom - shape.cropTop) * scaleY);
   const croppedCanvas = document.createElement("canvas");
   croppedCanvas.width = cropWidth;
   croppedCanvas.height = cropHeight;
@@ -178,7 +234,7 @@ takePhotoButton.addEventListener("click", function () {
   }
 
   captureCutoutPhoto();
-  showStatus("Photo cropped to the person-shaped opening. The outside of the cutout is transparent.");
+  showStatus("Photo cropped to the inverted exclamation mark opening. The outside is transparent.");
 });
 
 window.addEventListener("pagehide", function () {
