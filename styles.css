@@ -176,7 +176,6 @@ h2 {
   display: grid;
   overflow: hidden;
   width: 100%;
-  min-height: 220px;
   aspect-ratio: 4 / 3;
   place-items: center;
   border-radius: 17px;
@@ -192,6 +191,21 @@ h2 {
 }
 
 .preview-frame.is-live video {
+  opacity: 1;
+}
+
+.preview-overlay {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.preview-frame.is-live .preview-overlay {
   opacity: 1;
 }
 
@@ -320,10 +334,6 @@ h2 {
   .back-link {
     display: inline-block;
     margin-top: 15px;
-  }
-
-  .preview-frame {
-    min-height: 200px;
   }
 
   .controls {

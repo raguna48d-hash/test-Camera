@@ -11,6 +11,8 @@ A small website made with plain HTML, CSS, and JavaScript. It has a title page a
 
 ## Publish with GitHub Pages
 
+While the camera is running, a translucent gray guide covers the preview except for a person-shaped opening. Taking a photo crops it to that opening and displays a PNG with a transparent outside area.
+
 1. Sign in at [GitHub](https://github.com/) and create a new **public** repository, for example camera-prototype.
 2. In the new repository, choose **Add file → Upload files**. Upload index.html, camera.html, styles.css, app.js, and this README.md directly into the repository's top level. Do not put them inside an extra folder.
 3. Commit the uploaded files to the main branch.
